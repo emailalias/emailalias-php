@@ -219,6 +219,39 @@ class Client
         $this->request('DELETE', '/api/domains/' . $domainId);
     }
 
+    /**
+     * Enable or disable catch-all on a verified custom domain (Premium-only).
+     *
+     * When enabling, $destination must be the user's primary email or a verified
+     * forwarding destination they own — that inbox receives every alias the
+     * catch-all auto-creates. Defaults to the primary email when null. Disabling
+     * clears the stored destination.
+     *
+     * @return array<string, mixed>
+     */
+    public function setCatchAll(string $domainId, bool $catchAll, ?string $destination = null): array
+    {
+        $body = ['catch_all' => $catchAll];
+        if ($destination !== null) {
+            $body['destination'] = $destination;
+        }
+        return $this->request('PATCH', '/api/domains/' . $domainId . '/catch-all', $body);
+    }
+
+    /**
+     * Bulk-disable every active alias catch-all auto-created on a domain.
+     *
+     * Sets them inactive (forwarding stops) without deleting them, and leaves
+     * hand-created aliases and the catch-all setting itself untouched.
+     * Idempotent. Returns ['disabled' => <count>].
+     *
+     * @return array<string, mixed>
+     */
+    public function disableCatchAllAliases(string $domainId): array
+    {
+        return $this->request('POST', '/api/domains/' . $domainId . '/catch-all/disable-aliases');
+    }
+
     // ── Analytics ─────────────────────────────────────────────────────────
     /** @return array<string, mixed> */
     public function getDashboardStats(): array

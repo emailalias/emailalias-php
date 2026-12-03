@@ -137,6 +137,7 @@ class Client
         );
     }
 
+    /** Delete an alias. It stays in Recently deleted for 30 days (see restoreAlias). */
     public function deleteAlias(string $aliasId): void
     {
         $this->request('DELETE', '/api/aliases/' . $aliasId);
@@ -174,6 +175,10 @@ class Client
 
     // ── Send email ────────────────────────────────────────────────────────
     /**
+     * Send from an alias on your own custom domain to someone who has already
+     * emailed that alias (see listAliasContacts). Needs Premium paid for at
+     * least 3 days; new accounts start at 10 emails a day.
+     *
      * @return array<string, mixed>
      */
     public function sendEmail(
@@ -269,5 +274,228 @@ class Client
     public function listExposureEvents(int $page = 1, int $perPage = 25): array
     {
         return $this->request('GET', '/api/analytics/exposure?page=' . $page . '&per_page=' . $perPage);
+    }
+
+    // ── Recently deleted aliases, import, contacts ─────────────────────────
+    /** @return array<int, array<string, mixed>> Recently deleted aliases (restorable for 30 days). */
+    public function listDeletedAliases(): array
+    {
+        return $this->request('GET', '/api/aliases/deleted');
+    }
+
+    /** @return array<string, mixed> The restored alias. */
+    public function restoreAlias(string $deletedId): array
+    {
+        return $this->request('POST', '/api/aliases/deleted/' . $deletedId . '/restore');
+    }
+
+    /** Delete a recently deleted alias for good, releasing the address now. */
+    public function deleteAliasForever(string $deletedId): void
+    {
+        $this->request('DELETE', '/api/aliases/deleted/' . $deletedId);
+    }
+
+    /**
+     * Import aliases on your own verified custom domains (Premium) from CSV or
+     * JSON text. $dryRun = true (default) previews only. Up to 500 rows per
+     * import and 5 imports a day.
+     *
+     * @return array<string, mixed>
+     */
+    public function importAliases(string $content, ?string $defaultDestination = null, bool $dryRun = true): array
+    {
+        $body = ['content' => $content, 'dry_run' => $dryRun];
+        if ($defaultDestination !== null) {
+            $body['default_destination'] = $defaultDestination;
+        }
+        return $this->request('POST', '/api/aliases/import', $body);
+    }
+
+    /** @return array<int, array<string, mixed>> Addresses this alias can send to. */
+    public function listAliasContacts(string $aliasId, ?string $q = null, int $limit = 20): array
+    {
+        $params = ['limit' => $limit];
+        if ($q !== null && $q !== '') {
+            $params['q'] = $q;
+        }
+        return $this->request('GET', '/api/aliases/' . $aliasId . '/contacts?' . http_build_query($params));
+    }
+
+    // ── Prefix rules (Premium, verified custom domains) ────────────────────
+    /** @return array<int, array<string, mixed>> */
+    public function listDomainPrefixes(string $domainId): array
+    {
+        return $this->request('GET', '/api/domains/' . $domainId . '/prefixes');
+    }
+
+    /**
+     * Mail to prefix/anything@domain creates an alias on its first email.
+     *
+     * @param array<int, string>|null $extraDestinations
+     * @return array<string, mixed>
+     */
+    public function addDomainPrefix(string $domainId, string $prefix, ?string $destinationEmail = null, ?array $extraDestinations = null): array
+    {
+        $body = ['prefix' => $prefix];
+        if ($destinationEmail !== null) {
+            $body['destination_email'] = $destinationEmail;
+        }
+        if ($extraDestinations !== null) {
+            $body['extra_destinations'] = $extraDestinations;
+        }
+        return $this->request('POST', '/api/domains/' . $domainId . '/prefixes', $body);
+    }
+
+    /**
+     * @param array<string, mixed> $patch destination_email, extra_destinations and/or active
+     * @return array<string, mixed>
+     */
+    public function updateDomainPrefix(string $domainId, string $prefixId, array $patch): array
+    {
+        return $this->request('PATCH', '/api/domains/' . $domainId . '/prefixes/' . $prefixId, $patch);
+    }
+
+    public function deleteDomainPrefix(string $domainId, string $prefixId): void
+    {
+        $this->request('DELETE', '/api/domains/' . $domainId . '/prefixes/' . $prefixId);
+    }
+
+    // ── Sender filters (Premium) ───────────────────────────────────────────
+    /** @return array<string, mixed> ['allow' => [...], 'block' => [...]] */
+    public function listSenderFilters(): array
+    {
+        return $this->request('GET', '/api/sender-filters');
+    }
+
+    /**
+     * Allow or block an address or domain; $aliasId limits a block to one alias.
+     *
+     * @return array<string, mixed>
+     */
+    public function addSenderFilter(string $pattern, string $listType, ?string $aliasId = null): array
+    {
+        $body = ['pattern' => $pattern, 'list_type' => $listType];
+        if ($aliasId !== null) {
+            $body['alias_id'] = $aliasId;
+        }
+        return $this->request('POST', '/api/sender-filters', $body);
+    }
+
+    public function deleteSenderFilter(string $filterId): void
+    {
+        $this->request('DELETE', '/api/sender-filters/' . $filterId);
+    }
+
+    // ── Mail rules and webhooks (Premium) ──────────────────────────────────
+    /** @return array<int, array<string, mixed>> */
+    public function listRules(): array
+    {
+        return $this->request('GET', '/api/rules');
+    }
+
+    /**
+     * @param array<int, array<string, string>> $conditions [['field' => 'subject', 'op' => 'contains', 'value' => '...'], ...]
+     * @param array<int, array<string, string>> $actions    [['type' => 'block'|'forward_to'|'subject_prefix'|'webhook', 'value' => '...'], ...]
+     * @return array<string, mixed>
+     */
+    public function createRule(string $name, array $conditions, array $actions, string $matchMode = 'all', bool $active = true): array
+    {
+        return $this->request('POST', '/api/rules', [
+            'name' => $name,
+            'active' => $active,
+            'match_mode' => $matchMode,
+            'conditions' => $conditions,
+            'actions' => $actions,
+        ]);
+    }
+
+    /**
+     * @param array<string, mixed> $patch any of name, active, match_mode, conditions, actions
+     * @return array<string, mixed>
+     */
+    public function updateRule(string $ruleId, array $patch): array
+    {
+        return $this->request('PATCH', '/api/rules/' . $ruleId, $patch);
+    }
+
+    public function deleteRule(string $ruleId): void
+    {
+        $this->request('DELETE', '/api/rules/' . $ruleId);
+    }
+
+    /**
+     * Set the order rules run in; pass every rule id exactly once.
+     *
+     * @param array<int, string> $ruleIds
+     * @return array<int, array<string, mixed>>
+     */
+    public function reorderRules(array $ruleIds): array
+    {
+        return $this->request('POST', '/api/rules/reorder', ['ids' => array_values($ruleIds)]);
+    }
+
+    /** @return array<string, mixed> */
+    public function rotateRuleSecret(string $ruleId): array
+    {
+        return $this->request('POST', '/api/rules/' . $ruleId . '/rotate-secret');
+    }
+
+    /** @return array<string, mixed> ['results' => [['url' => ..., 'result' => ...]]] */
+    public function testRuleWebhook(string $ruleId): array
+    {
+        return $this->request('POST', '/api/rules/' . $ruleId . '/test-webhook');
+    }
+
+    /**
+     * Check that a rule webhook really came from EmailAlias. Pass the rule's
+     * webhook_secret, the X-EmailAlias-Timestamp and X-EmailAlias-Signature
+     * headers, and the RAW request body (file_get_contents('php://input')).
+     * Returns false for a wrong signature or a timestamp older than
+     * $toleranceSeconds (null skips that check).
+     */
+    public static function verifyWebhookSignature(string $secret, string $timestamp, string $body, string $signature, ?int $toleranceSeconds = 300): bool
+    {
+        if ($toleranceSeconds !== null) {
+            if (!ctype_digit($timestamp) || abs(time() - (int) $timestamp) > $toleranceSeconds) {
+                return false;
+            }
+        }
+        $expected = 'sha256=' . hash_hmac('sha256', $timestamp . '.' . $body, $secret);
+        return hash_equals($expected, $signature);
+    }
+
+    // ── Log actions ────────────────────────────────────────────────────────
+    /** @return array<string, mixed> */
+    public function getLog(string $logId): array
+    {
+        return $this->request('GET', '/api/analytics/logs/' . $logId);
+    }
+
+    /** @return array<string, mixed> Deliver an email blocked as spam that is still held (15 days). */
+    public function releaseHeldEmail(string $logId): array
+    {
+        return $this->request('POST', '/api/analytics/logs/' . $logId . '/release');
+    }
+
+    /** @return array<string, mixed> Resend a failed forward from its kept copy. */
+    public function resendFailedEmail(string $logId): array
+    {
+        return $this->request('POST', '/api/analytics/logs/' . $logId . '/resend');
+    }
+
+    public function deleteLog(string $logId): void
+    {
+        $this->request('DELETE', '/api/analytics/logs/' . $logId);
+    }
+
+    /**
+     * Delete up to 500 log entries.
+     *
+     * @param array<int, string> $logIds
+     * @return array<string, mixed> ['deleted' => n]
+     */
+    public function deleteLogs(array $logIds): array
+    {
+        return $this->request('POST', '/api/analytics/logs/delete-bulk', ['ids' => array_values($logIds)]);
     }
 }

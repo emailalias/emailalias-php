@@ -43,9 +43,12 @@ $workAlias = $client->createAlias([
 ]);
 
 // Send email from an alias
+// Reply from an alias on your own custom domain (Premium) to someone who has
+// already emailed it. listAliasContacts() returns the allowed recipients.
+$contacts = $client->listAliasContacts($alias['id']);
 $client->sendEmail(
     aliasId: $alias['id'],
-    toEmail: 'recipient@example.com',
+    toEmail: $contacts[0]['email'],
     subject: 'Hello',
     body: 'Sent from my alias.'
 );
@@ -108,6 +111,45 @@ $client = new Client(
 | `getDashboardStats()` | `GET /api/analytics/dashboard` |
 | `listLogs($page, $perPage)` | `GET /api/analytics/logs` |
 | `listExposureEvents($page, $perPage)` | `GET /api/analytics/exposure` |
+| `listDeletedAliases()` | `GET /api/aliases/deleted` |
+| `restoreAlias($deletedId)` | `POST /api/aliases/deleted/{id}/restore` |
+| `deleteAliasForever($deletedId)` | `DELETE /api/aliases/deleted/{id}` |
+| `importAliases($content, $defaultDestination = null, $dryRun = true)` | `POST /api/aliases/import` |
+| `listAliasContacts($aliasId, $q = null, $limit = 20)` | `GET /api/aliases/{id}/contacts` |
+| `listDomainPrefixes($domainId)` | `GET /api/domains/{id}/prefixes` |
+| `addDomainPrefix($domainId, $prefix, $destinationEmail = null, $extraDestinations = null)` | `POST /api/domains/{id}/prefixes` |
+| `updateDomainPrefix($domainId, $prefixId, $patch)` | `PATCH /api/domains/{id}/prefixes/{prefix_id}` |
+| `deleteDomainPrefix($domainId, $prefixId)` | `DELETE /api/domains/{id}/prefixes/{prefix_id}` |
+| `listSenderFilters()` | `GET /api/sender-filters` |
+| `addSenderFilter($pattern, $listType, $aliasId = null)` | `POST /api/sender-filters` |
+| `deleteSenderFilter($filterId)` | `DELETE /api/sender-filters/{id}` |
+| `listRules()` | `GET /api/rules` |
+| `createRule($name, $conditions, $actions, $matchMode = 'all', $active = true)` | `POST /api/rules` |
+| `updateRule($ruleId, $patch)` | `PATCH /api/rules/{id}` |
+| `deleteRule($ruleId)` | `DELETE /api/rules/{id}` |
+| `reorderRules($ruleIds)` | `POST /api/rules/reorder` |
+| `rotateRuleSecret($ruleId)` | `POST /api/rules/{id}/rotate-secret` |
+| `testRuleWebhook($ruleId)` | `POST /api/rules/{id}/test-webhook` |
+| `getLog($logId)` | `GET /api/analytics/logs/{id}` |
+| `releaseHeldEmail($logId)` | `POST /api/analytics/logs/{id}/release` |
+| `resendFailedEmail($logId)` | `POST /api/analytics/logs/{id}/resend` |
+| `deleteLog($logId)` | `DELETE /api/analytics/logs/{id}` |
+| `deleteLogs($logIds)` | `POST /api/analytics/logs/delete-bulk` |
+
+## Verifying rule webhooks
+
+Mail rules can POST a signed JSON summary (never the email body) to your https URL. Check the signature with the rule's `webhook_secret` and the **raw** request body:
+
+```php
+$ok = \EmailAlias\Client::verifyWebhookSignature(
+    $ruleWebhookSecret,
+    $_SERVER['HTTP_X_EMAILALIAS_TIMESTAMP'] ?? '',
+    file_get_contents('php://input'),
+    $_SERVER['HTTP_X_EMAILALIAS_SIGNATURE'] ?? ''
+);
+```
+
+Timestamps older than 5 minutes are rejected by default (pass `null` as the last argument to turn that off).
 
 Full API reference: <https://emailalias.io/documentation>
 

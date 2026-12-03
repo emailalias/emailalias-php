@@ -67,7 +67,8 @@ try {
 } catch (AuthenticationException $e) {
     // Invalid key, or account no longer Premium
 } catch (RateLimitException $e) {
-    // Respect X-RateLimit-Reset and retry
+    // Too many requests (60 a minute per API key): wait for the Retry-After
+    // header (seconds) when present, then retry
 } catch (EmailAliasException $e) {
     error_log($e->status . ': ' . $e->getMessage());
 }
